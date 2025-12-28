@@ -1,0 +1,7 @@
+# Collector can read all device data
+user collector
+topic read device/data/#
+
+# Device user can write to device topics
+user device
+topic write device/data/#

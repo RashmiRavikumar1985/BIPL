@@ -1,6 +1,6 @@
 """
 Device Simulator for Vehicle Speed Data
-Simulates a vehicle device that publishes speed data via MQTT with offline queue support.
+Simulates a vehicle device that publishes telemetry data via MQTT with offline queue support.
 """
 
 import paho.mqtt.client as mqtt
@@ -10,6 +10,8 @@ import sqlite3
 import os
 import random
 import logging
+import ssl
+import sys
 from datetime import datetime
 from typing import Optional
 from dotenv import load_dotenv
@@ -256,10 +258,39 @@ class DeviceSimulator:
             logger.debug(f"Device {self.device_id} queued message (disconnected)")
     
     def connect(self):
-        """Connect to MQTT broker."""
+        """Connect to MQTT broker with authentication and optional TLS."""
         try:
-            logger.info(f"Device {self.device_id} connecting to {self.broker_host}:{self.broker_port}")
-            self.client.connect(self.broker_host, self.broker_port, keepalive=60)
+            # Load credentials from environment
+            username = os.getenv("MQTT_USERNAME")
+            password = os.getenv("MQTT_PASSWORD")
+            use_tls = os.getenv("MQTT_USE_TLS", "false").lower() == "true"
+            ca_cert = os.getenv("MQTT_CA_CERT")
+            
+            # Validate credentials
+            if not username or not password:
+                logger.error(f"Device {self.device_id}: MQTT credentials not configured (MQTT_USERNAME and MQTT_PASSWORD required)")
+                sys.exit(1)
+            
+            # Set authentication
+            self.client.username_pw_set(username, password)
+            logger.info(f"Device {self.device_id} configured with MQTT credentials for user: {username}")
+            
+            # Set TLS if enabled
+            if use_tls:
+                if ca_cert and os.path.exists(ca_cert):
+                    self.client.tls_set(ca_certs=ca_cert, tls_version=ssl.PROTOCOL_TLS)
+                    logger.info(f"Device {self.device_id} TLS enabled with CA certificate: {ca_cert}")
+                else:
+                    logger.error(f"Device {self.device_id}: TLS enabled but CA certificate not found at {ca_cert}")
+                    sys.exit(1)
+            
+            # Determine port based on TLS setting
+            port = self.broker_port
+            if use_tls and self.broker_port == 1883:
+                port = int(os.getenv("MQTT_BROKER_PORT_TLS", "8883"))
+            
+            logger.info(f"Device {self.device_id} connecting to {self.broker_host}:{port}")
+            self.client.connect(self.broker_host, port, keepalive=60)
             self.client.loop_start()
         except Exception as e:
             logger.error(f"Device {self.device_id} connection error: {e}")
